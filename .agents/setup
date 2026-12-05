@@ -10,38 +10,17 @@ time_step() {
   echo "[setup] $label completed in $((SECONDS - start))s"
 }
 
-install_nix() {
-  if ! dpkg-query -W -f='${Status}' nix-bin 2>/dev/null | grep -Fq 'install ok installed'; then
-    sudo apt-get update
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nix-bin
-  fi
-
-  if ! /nix/var/nix/profiles/default/bin/nix --version >/dev/null 2>&1; then
-    echo "[setup] Installing a current Nix in the system profile"
-    sudo nix upgrade-nix -p /nix/var/nix/profiles/default
-  fi
-  sudo ln -sfn /nix/var/nix/profiles/default/bin/nix /usr/local/bin/nix
-  hash -r
-}
-
-time_step "Ensuring Nix is installed" install_nix
-
-nix_features="extra-experimental-features = nix-command flakes"
-if ! grep -Fqx "$nix_features" /etc/nix/nix.conf; then
-  printf '\n%s\n' "$nix_features" | sudo tee -a /etc/nix/nix.conf >/dev/null
-fi
-
-sudo systemctl enable --now nix-daemon.socket
-sudo chmod 0711 /nix/var/nix/daemon-socket
-
+# The orb provides a single-user Nix with flakes enabled, so setup uses it as is.
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 nix --version
 nix store info
 # The setup shell contains every build and test dependency without the
 # editor-only language servers. Installing through it realizes the shell too,
 # so a separate `nix develop --command true` only repeats flake activation.
+# Single-user Nix runs builders as children of this script, which can inherit an
+# ignored SIGINT; Python package tests that raise KeyboardInterrupt then fail.
 time_step "Preparing the development environment and pnpm dependencies" \
-  nix develop "path:$repo_root#setup" --command pnpm install --frozen-lockfile
+  env --default-signal=INT,QUIT nix develop "path:$repo_root#setup" --command pnpm install --frozen-lockfile
 
 profile_marker="# esp-csi-radar Nix development shell"
 if grep -Fqx "$profile_marker" "$HOME/.bash_profile" 2>/dev/null; then
